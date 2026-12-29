@@ -1,15 +1,40 @@
 from typing import List, Any
 import json
+import os
 import html2text
+from dotenv import load_dotenv
+from langchain_core.messages import AIMessage, convert_to_messages
 from langchain_openai import ChatOpenAI, AzureChatOpenAI
 from langchain_anthropic import ChatAnthropic
 from langchain_aws import ChatBedrock
+from langgraph.store.base import BaseStore
 
-# NOTE: Configure the LLM that you want to use
-llm = ChatOpenAI(model="gpt-4.1")
-# llm = ChatAnthropic(model="claude-3-7-sonnet-20250219") 
-# llm = ChatBedrock(model_id="us.anthropic.claude-3-7-sonnet-20250219-v1:0")
-# llm = AzureChatOpenAI(azure_deployment="gpt-4o", api_version="2025-04-01-preview")
+load_dotenv()
+llm_provider = os.getenv("LLM_PROVIDER", "openai").strip().lower()
+if llm_provider == "google":
+    llm_provider = "gemini"
+
+if llm_provider == "gemini":
+    from langchain_google_genai import ChatGoogleGenerativeAI
+
+    llm = ChatGoogleGenerativeAI(
+        model=os.getenv("GEMINI_MODEL", "gemini-3.6-flash"), vertexai=False
+    )
+else:
+    llm = ChatOpenAI(model="gpt-4.1")
+    # llm = ChatAnthropic(model="claude-3-7-sonnet-20250219")
+    # llm = ChatBedrock(model_id="us.anthropic.claude-3-7-sonnet-20250219-v1:0")
+    # llm = AzureChatOpenAI(azure_deployment="gpt-4o", api_version="2025-04-01-preview")
+
+
+def update_tool_call_args(message: AIMessage, call_id: str, args: dict[str, Any]) -> AIMessage:
+    """Return a copy with one tool's arguments changed in place in the call order."""
+    # Preserve the call order and message metadata used to replay Gemini thought signatures.
+    updated_tool_calls = [
+        {**call, "args": args} if call["id"] == call_id else call
+        for call in message.tool_calls
+    ]
+    return message.model_copy(update={"tool_calls": updated_tool_calls})
 
 
 def format_email_markdown(subject, author, to, email_thread, email_id=None):
@@ -22,13 +47,13 @@ def format_email_markdown(subject, author, to, email_thread, email_id=None):
         email_thread: Email content
         email_id: Optional email ID (for Gmail API)
     """
-    id_section = f"\n**ID**: {email_id}" if email_id else ""
+    id_section = f"\n**郵件 ID**： {email_id}" if email_id else ""
     
     return f"""
 
-**Subject**: {subject}
-**From**: {author}
-**To**: {to}{id_section}
+**主旨**： {subject}
+**寄件者**： {author}
+**收件者**： {to}{id_section}
 
 {email_thread}
 
@@ -46,7 +71,7 @@ def format_gmail_markdown(subject, author, to, email_thread, email_id=None):
         email_thread: Email content (possibly HTML)
         email_id: Optional email ID (for Gmail API)
     """
-    id_section = f"\n**ID**: {email_id}" if email_id else ""
+    id_section = f"\n**郵件 ID**： {email_id}" if email_id else ""
     
     # Check if email_thread is HTML content and convert to text if needed
     if email_thread and (email_thread.strip().startswith("<!DOCTYPE") or 
@@ -61,9 +86,9 @@ def format_gmail_markdown(subject, author, to, email_thread, email_id=None):
     
     return f"""
 
-**Subject**: {subject}
-**From**: {author}
-**To**: {to}{id_section}
+**主旨**： {subject}
+**寄件者**： {author}
+**收件者**： {to}{id_section}
 
 {email_thread}
 
@@ -81,32 +106,32 @@ def format_for_display(tool_call):
     
     # Add tool call information
     if tool_call["name"] == "write_email":
-        display += f"""# Email Draft
+        display += f"""# 郵件草稿
 
-**To**: {tool_call["args"].get("to")}
-**Subject**: {tool_call["args"].get("subject")}
+**收件者**： {tool_call["args"].get("to")}
+**主旨**： {tool_call["args"].get("subject")}
 
 {tool_call["args"].get("content")}
 """
     elif tool_call["name"] == "schedule_meeting":
-        display += f"""# Calendar Invite
+        display += f"""# 會議邀請
 
-**Meeting**: {tool_call["args"].get("subject")}
-**Attendees**: {', '.join(tool_call["args"].get("attendees"))}
-**Duration**: {tool_call["args"].get("duration_minutes")} minutes
-**Day**: {tool_call["args"].get("preferred_day")}
+**會議主題**： {tool_call["args"].get("subject")}
+**與會者**： {', '.join(tool_call["args"].get("attendees"))}
+**時長**： {tool_call["args"].get("duration_minutes")} 分鐘
+**日期**： {tool_call["args"].get("preferred_day")}
 """
     elif tool_call["name"] == "Question":
         # Special formatting for questions to make them clear
-        display += f"""# Question for User
+        display += f"""# 向使用者提問
 
 {tool_call["args"].get("content")}
 """
     else:
         # Generic format for other tools
-        display += f"""# Tool Call: {tool_call["name"]}
+        display += f"""# 工具呼叫： {tool_call["name"]}
 
-Arguments:"""
+參數："""
         
         # Check if args is a dictionary or string
         if isinstance(tool_call["args"], dict):
@@ -188,7 +213,7 @@ def extract_message_content(message) -> str:
     
     # Check for recursion marker in string
     if isinstance(content, str) and '<Recursion on AIMessage with id=' in content:
-        return "[Recursive content]"
+        return "[遞迴內容]"
     
     # Handle string content
     if isinstance(content, str):
@@ -216,24 +241,24 @@ def format_few_shot_examples(examples):
 
     Returns:
         str: A formatted string containing all examples, with each example formatted as:
-            Example:
-            Email: {email_details}
-            Original Classification: {original_routing}
-            Correct Classification: {correct_routing}
+            範例：
+            郵件：{email_details}
+            原先分類：{original_routing}
+            正確分類：{correct_routing}
             ---
     """
     formatted = []
     for example in examples:
         # Parse the example value string into components
-        email_part = example.value.split('Original routing:')[0].strip()
+        email_part = example.value.split('Original routing:')[0].strip().removeprefix("Email:").lstrip()
         original_routing = example.value.split('Original routing:')[1].split('Correct routing:')[0].strip()
         correct_routing = example.value.split('Correct routing:')[1].strip()
         
         # Format into clean string
-        formatted_example = f"""Example:
-Email: {email_part}
-Original Classification: {original_routing}
-Correct Classification: {correct_routing}
+        formatted_example = f"""範例：
+郵件：{email_part}
+原先分類：{original_routing}
+正確分類：{correct_routing}
 ---"""
         formatted.append(formatted_example)
     
@@ -255,6 +280,30 @@ def extract_tool_calls(messages: List[Any]) -> List[str]:
 def format_messages_string(messages: List[Any]) -> str:
     """Format messages into a single string for analysis."""
     return '\n'.join(message.pretty_repr() for message in messages)
+
+
+def get_memory(
+    store: BaseStore, namespace: tuple[str, ...], default_content: str | None = None
+) -> str | None:
+    """Read the preference text or initialize the store with a default."""
+    item = store.get(namespace, "user_preferences")
+    if item is not None:
+        value = item.value
+        return value.get("content", default_content) if isinstance(value, dict) else value
+
+    if default_content is not None:
+        store.put(namespace, "user_preferences", {"content": default_content})
+    return default_content
+
+
+def memory_feedback_messages(messages: list) -> list:
+    """Prepare the feedback history for the structured memory update."""
+    if llm_provider == "gemini":
+        # The history can contain a tool batch still waiting for human responses.
+        transcript = format_messages_string(convert_to_messages(messages))
+        return [{"role": "user", "content": transcript}]
+    return messages
+
 
 def show_graph(graph, xray=False):
     """Display a LangGraph mermaid diagram with fallback rendering.

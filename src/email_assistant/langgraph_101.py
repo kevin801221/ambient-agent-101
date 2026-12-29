@@ -9,9 +9,9 @@ load_dotenv(".env")
 
 @tool
 def write_email(to: str, subject: str, content: str) -> str:
-    """Write and send an email."""
+    """撰寫並寄出郵件。"""
     # Placeholder response - in real app would send email
-    return f"Email sent to {to} with subject '{subject}' and content: {content}"
+    return f"已寄信給 {to}。主旨：{subject}。內容：{content}"
 
 model_with_tools = llm.bind_tools([write_email], tool_choice="any")
 

@@ -441,67 +441,62 @@ def fetch_group_emails(
         yield mock_email
 
 class FetchEmailsInput(BaseModel):
-    """
-    Input schema for the fetch_emails_tool.
-    """
+    """fetch_emails_tool 的輸入。"""
     email_address: str = Field(
-        description="Email address to fetch emails for"
+        description="要查詢的電子郵件地址。"
     )
     minutes_since: int = Field(
         default=30,
-        description="Only retrieve emails newer than this many minutes"
+        description="只擷取最近指定分鐘數內的郵件。"
     )
 
 @tool(args_schema=FetchEmailsInput)
 def fetch_emails_tool(email_address: str, minutes_since: int = 30) -> str:
-    """
-    Fetches recent emails from Gmail for the specified email address.
+    """從 Gmail 取得與指定地址相關的近期郵件。
     
     Args:
-        email_address: Email address to fetch messages for
-        minutes_since: Only retrieve emails newer than this many minutes (default: 30)
+        email_address: 要查詢的電子郵件地址。
+        minutes_since: 搜尋最近幾分鐘的郵件，預設為 30 分鐘。
         
     Returns:
-        String summary of fetched emails
+        擷取到的郵件摘要。
     """
     emails = list(fetch_group_emails(email_address, minutes_since))
     
     if not emails:
-        return "No new emails found."
+        return "找不到新郵件。"
     
-    result = f"Found {len(emails)} new emails:\n\n"
+    result = f"找到 {len(emails)} 封新郵件。\n\n"
     
     for i, email in enumerate(emails, 1):
         if email.get("user_respond", False):
-            result += f"{i}. You already responded to this email (Thread ID: {email['thread_id']})\n\n"
+            result += f"{i}. 你已回覆此郵件（對話串 ID：{email['thread_id']}）。\n\n"
             continue
             
-        result += f"{i}. From: {email['from_email']}\n"
-        result += f"   To: {email['to_email']}\n"
-        result += f"   Subject: {email['subject']}\n"
-        result += f"   Time: {email['send_time']}\n"
-        result += f"   ID: {email['id']}\n"
-        result += f"   Thread ID: {email['thread_id']}\n"
-        result += f"   Content: {email['page_content'][:200]}...\n\n"
+        result += f"{i}. 寄件人：{email['from_email']}\n"
+        result += f"   收件人：{email['to_email']}\n"
+        result += f"   主旨：{email['subject']}\n"
+        result += f"   時間：{email['send_time']}\n"
+        result += f"   郵件 ID：{email['id']}\n"
+        result += f"   對話串 ID：{email['thread_id']}\n"
+        result += f"   內容：{email['page_content'][:200]}...\n\n"
     
     return result
 
 class SendEmailInput(BaseModel):
-    """
-    Input schema for the send_email_tool.
-    """
+    """send_email_tool 的輸入。"""
     email_id: str = Field(
-        description="Gmail message ID to reply to. This must be a valid Gmail message ID obtained from the fetch_emails_tool. If you're creating a new email (not replying), you can use any string like 'NEW_EMAIL'."
+        description="要回覆的有效 Gmail 郵件 ID，來自原信內容或 fetch_emails_tool。若要建立新郵件，可用 NEW_EMAIL 等字串。"
     )
     response_text: str = Field(
-        description="Content of the reply"
+        description="回覆的內容。"
     )
     email_address: str = Field(
-        description="Current user's email address"
+        description="目前使用者的電子郵件地址。"
     )
     additional_recipients: Optional[List[str]] = Field(
         default=None,
-        description="Optional additional recipients to include"
+        description="要一併副本寄送的選填收件人地址。"
     )
 
 # Helper function for sending emails
@@ -603,18 +598,16 @@ def send_email_tool(
     email_address: str,
     additional_recipients: Optional[List[str]] = None
 ) -> str:
-    """
-    Send a reply to an existing email thread or create a new email in Gmail.
+    """在 Gmail 回覆現有的郵件對話串，或建立新郵件。
     
     Args:
-        email_id: Gmail message ID to reply to. This should be a valid Gmail message ID obtained from the fetch_emails_tool. 
-                 If creating a new email rather than replying, you can use any string identifier like "NEW_EMAIL".
-        response_text: Content of the reply or new email
-        email_address: Current user's email address (the sender)
-        additional_recipients: Optional additional recipients to include
+        email_id: 原郵件的有效 Gmail ID。可從輸入郵件或 fetch_emails_tool 取得。若要建立新郵件，可用 NEW_EMAIL 等字串。
+        response_text: 回信或新郵件的內容。
+        email_address: 目前使用者的電子郵件地址，也就是寄件人。
+        additional_recipients: 要一併副本寄送的選填收件人地址。
         
     Returns:
-        Confirmation message
+        寄送結果。
     """
     try:
         success = send_email(
@@ -624,18 +617,16 @@ def send_email_tool(
             addn_receipients=additional_recipients
         )
         if success:
-            return f"Email reply sent successfully to message ID: {email_id}"
+            return f"已寄出回信。原郵件 ID：{email_id}。"
         else:
-            return "Failed to send email due to an API error"
+            return "Gmail API 發生錯誤，郵件寄送失敗。"
     except Exception as e:
-        return f"Failed to send email: {str(e)}"
+        return f"郵件寄送失敗：{str(e)}"
 
 class CheckCalendarInput(BaseModel):
-    """
-    Input schema for the check_calendar_tool.
-    """
+    """check_calendar_tool 的輸入。"""
     dates: List[str] = Field(
-        description="List of dates to check in DD-MM-YYYY format"
+        description="要查詢的日期清單，日期格式為 DD-MM-YYYY。"
     )
 
 def get_calendar_events(dates: List[str]) -> str:
@@ -652,12 +643,12 @@ def get_calendar_events(dates: List[str]) -> str:
         logger.info("Gmail API not available, simulating calendar check")
         # Fallback: Return mock calendar data for demo/testing purposes
         # In production, this should use the real Google Calendar API
-        result = "Calendar events:\n\n"
+        result = "行事曆活動\n\n"
         for date in dates:
-            result += f"Events for {date}:\n"
-            result += "  - 9:00 AM - 10:00 AM: Team Meeting\n"
-            result += "  - 2:00 PM - 3:00 PM: Project Review\n"
-            result += "Available slots: 10:00 AM - 2:00 PM, after 3:00 PM\n\n"
+            result += f"{date} 的活動：\n"
+            result += "  - 上午 9:00 至 10:00：團隊會議\n"
+            result += "  - 下午 2:00 至 3:00：專案檢討\n"
+            result += "可用時段：上午 10:00 至下午 2:00，以及下午 3:00 之後。\n\n"
         return result
         
     try:
@@ -668,7 +659,7 @@ def get_calendar_events(dates: List[str]) -> str:
         )
         service = build("calendar", "v3", credentials=creds)
         
-        result = "Calendar events:\n\n"
+        result = "行事曆活動\n\n"
         
         for date_str in dates:
             # Parse date string (DD-MM-YYYY)
@@ -693,11 +684,11 @@ def get_calendar_events(dates: List[str]) -> str:
             
             events = events_result.get("items", [])
             
-            result += f"Events for {date_str}:\n"
+            result += f"{date_str} 的活動：\n"
             
             if not events:
-                result += "  No events found for this day\n"
-                result += "  Available all day\n\n"
+                result += "  當天沒有活動。\n"
+                result += "  全天皆可安排。\n\n"
                 continue
                 
             # Process events
@@ -718,12 +709,12 @@ def get_calendar_events(dates: List[str]) -> str:
                     result += f"  - {start_display} - {end_display}: {event['summary']}\n"
                     busy_slots.append((start_dt, end_dt))
                 else:  # all-day event
-                    result += f"  - All day: {event['summary']}\n"
+                    result += f"  - 全天：{event['summary']}\n"
                     busy_slots.append(("all-day", "all-day"))
             
             # Calculate available slots
             if "all-day" in [slot[0] for slot in busy_slots]:
-                result += "  Available: No availability (all-day events)\n\n"
+                result += "  當天有全天活動，沒有可用時段。\n\n"
             else:
                 # Sort busy slots by start time
                 busy_slots.sort(key=lambda x: x[0])
@@ -760,7 +751,7 @@ def get_calendar_events(dates: List[str]) -> str:
                 
                 # Format available slots
                 if available_slots:
-                    result += "  Available: "
+                    result += "  可用時段："
                     for i, (start, end) in enumerate(available_slots):
                         start_display = start.strftime("%I:%M %p")
                         end_display = end.strftime("%I:%M %p")
@@ -769,60 +760,57 @@ def get_calendar_events(dates: List[str]) -> str:
                             result += ", "
                     result += "\n\n"
                 else:
-                    result += "  Available: No availability during working hours\n\n"
+                    result += "  工作時間內沒有可用時段。\n\n"
         
         return result
         
     except Exception as e:
         logger.error(f"Error checking calendar: {str(e)}")
         # Return mock data in case of error
-        result = "Calendar events (mock due to error):\n\n"
+        result = "行事曆查詢發生錯誤，以下為模擬活動。\n\n"
         for date in dates:
-            result += f"Events for {date}:\n"
-            result += "  - 9:00 AM - 10:00 AM: Team Meeting\n"
-            result += "  - 2:00 PM - 3:00 PM: Project Review\n"
-            result += "Available slots: 10:00 AM - 2:00 PM, after 3:00 PM\n\n"
+            result += f"{date} 的活動：\n"
+            result += "  - 上午 9:00 至 10:00：團隊會議\n"
+            result += "  - 下午 2:00 至 3:00：專案檢討\n"
+            result += "可用時段：上午 10:00 至下午 2:00，以及下午 3:00 之後。\n\n"
         return result
 
 @tool(args_schema=CheckCalendarInput)
 def check_calendar_tool(dates: List[str]) -> str:
-    """
-    Check Google Calendar for events on specified dates.
+    """查詢指定日期的 Google Calendar 活動與可用時段。
     
     Args:
-        dates: List of dates to check in DD-MM-YYYY format
+        dates: 要查詢的日期清單，日期格式為 DD-MM-YYYY。
         
     Returns:
-        Formatted calendar events for the specified dates
+        指定日期的行事曆活動和可用時段。
     """
     try:
         events = get_calendar_events(dates)
         return events
     except Exception as e:
-        return f"Failed to check calendar: {str(e)}"
+        return f"行事曆查詢失敗：{str(e)}"
 
 class ScheduleMeetingInput(BaseModel):
-    """
-    Input schema for the schedule_meeting_tool.
-    """
+    """schedule_meeting_tool 的輸入。"""
     attendees: List[str] = Field(
-        description="Email addresses of meeting attendees"
+        description="與會者的電子郵件地址清單。"
     )
     title: str = Field(
-        description="Meeting title/subject"
+        description="會議的標題或主旨。"
     )
     start_time: str = Field(
-        description="Meeting start time in ISO format (YYYY-MM-DDTHH:MM:SS)"
+        description="會議開始時間，使用 ISO 格式 YYYY-MM-DDTHH:MM:SS。"
     )
     end_time: str = Field(
-        description="Meeting end time in ISO format (YYYY-MM-DDTHH:MM:SS)"
+        description="會議結束時間，使用 ISO 格式 YYYY-MM-DDTHH:MM:SS。"
     )
     organizer_email: str = Field(
-        description="Email address of the meeting organizer"
+        description="會議主辦人的電子郵件地址。"
     )
     timezone: str = Field(
         default="America/Los_Angeles",
-        description="Timezone for the meeting"
+        description="會議所使用的時區。"
     )
 
 def send_calendar_invite(
@@ -902,19 +890,18 @@ def schedule_meeting_tool(
     organizer_email: str,
     timezone: str = "America/Los_Angeles"
 ) -> str:
-    """
-    Schedule a meeting with Google Calendar and send invites.
+    """在 Google Calendar 安排會議並寄出邀請。
     
     Args:
-        attendees: Email addresses of meeting attendees
-        title: Meeting title/subject
-        start_time: Meeting start time in ISO format (YYYY-MM-DDTHH:MM:SS)
-        end_time: Meeting end time in ISO format (YYYY-MM-DDTHH:MM:SS)
-        organizer_email: Email address of the meeting organizer
-        timezone: Timezone for the meeting (default: America/Los_Angeles)
+        attendees: 與會者的電子郵件地址清單。
+        title: 會議的標題或主旨。
+        start_time: 會議開始時間，使用 ISO 格式 YYYY-MM-DDTHH:MM:SS。
+        end_time: 會議結束時間，使用 ISO 格式 YYYY-MM-DDTHH:MM:SS。
+        organizer_email: 會議主辦人的電子郵件地址。
+        timezone: 會議時區，預設為 America/Los_Angeles。
         
     Returns:
-        Success or failure message
+        會議安排結果。
     """
     try:
         success = send_calendar_invite(
@@ -927,11 +914,11 @@ def schedule_meeting_tool(
         )
         
         if success:
-            return f"Meeting '{title}' scheduled successfully from {start_time} to {end_time} with {len(attendees)} attendees"
+            return f"已安排會議「{title}」，從 {start_time} 到 {end_time}，共 {len(attendees)} 位與會者。"
         else:
-            return "Failed to schedule meeting"
+            return "會議安排失敗。"
     except Exception as e:
-        return f"Error scheduling meeting: {str(e)}"
+        return f"會議安排時發生錯誤：{str(e)}"
     
 def mark_as_read(
     message_id,

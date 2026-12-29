@@ -300,87 +300,87 @@ triage_output_16 = "notify"
 
 # Response criteria (when applicable)
 response_criteria_1 = """
-• Send email with write_email tool call to acknowledge the question and confirm it will be investigated  
+• 呼叫 write_email 寄信，確認已收到問題並會進一步查明
 """
 
 response_criteria_2 = """
-• No response needed
-• Ensure this is ignored  
+• 無須回覆
+• 確實略過這封郵件
 """
 
 response_criteria_3 = """
-• No response needed
-• Ensure the user is notified  
+• 無須回覆
+• 確實通知使用者
 """
 
 response_criteria_4 = """
-• Check calendar availability for Tuesday or Thursday afternoon next week with check_calendar_availability tool call 
-• Confirm availability for a 45-minute meeting
-• Send calendar invite with schedule_meeting tool call 
-• Send email with write_email tool call to acknowledge tax planning request and notifying that a meeting has been scheduled  
+• 呼叫 check_calendar_availability，查詢下週二或週四下午的空檔
+• 確認有 45 分鐘可以開會
+• 呼叫 schedule_meeting 寄出行事曆邀請
+• 呼叫 write_email 寄信，確認已收到稅務規劃的請求，並告知會議已安排
 """
 
 response_criteria_5 = """
-• No response needed
-• Ensure the user is notified  
+• 無須回覆
+• 確實通知使用者
 """
 
 response_criteria_6 = """
-• Express interest in attending TechConf 2025
-• Ask specific questions about AI/ML workshops
-• Inquire about group discount details
-• Send email with write_email tool call to express interest in attending TechConf 2025, ask specific questions about AI/ML workshops, and inquire about group discount details
+• 表達參加 TechConf 2025 的意願
+• 針對 AI/ML 工作坊提出具體問題
+• 詢問團體折扣的詳情
+• 呼叫 write_email 寄信，表達參加 TechConf 2025 的意願、針對 AI/ML 工作坊提出具體問題，並詢問團體折扣詳情
 """
 
 response_criteria_7 = """
-• Explicitly agree to review the technical specifications
-• Acknowledge Friday deadline
-• Send email with write_email tool call to explicitly agree to review the technical specifications and acknowledge Friday deadline
+• 明確答應審閱技術規格
+• 確認已知悉週五的截止期限
+• 呼叫 write_email 寄信，明確答應審閱技術規格，並確認已知悉週五的截止期限
 """
 
 response_criteria_8 = """
-• Send email with write_email tool call to express interest in registering daughter for swimming class
+• 呼叫 write_email 寄信，表達想為女兒報名游泳課的意願
 """
 
 response_criteria_9 = """
-• No response needed
-• Ensure the user is notified  
+• 無須回覆
+• 確實通知使用者
 """
 
 response_criteria_10 = """
-• Check calendar for 90-minute meeting availability for Monday or Wednesday with check_calendar_availability tool call 
-• Send email acknowledging the request and providing availability with write_email tool call  
+• 呼叫 check_calendar_availability，查詢週一或週三有無 90 分鐘的空檔
+• 呼叫 write_email 寄信，確認已收到請求並提供可開會的時間
 """
 
 response_criteria_11 = """
-• No response needed
-• Ensure the user is notified  
+• 無須回覆
+• 確實通知使用者
 """
 
 response_criteria_12 = """
-• No response needed
-• Ensure the user is notified  
+• 無須回覆
+• 確實通知使用者
 """
 
 response_criteria_13 = """
-• Acknowledge annual checkup reminder
-• Send email with write_email tool call to acknowledge annual checkup reminder
+• 確認已收到年度健康檢查提醒
+• 呼叫 write_email 寄信，確認已收到年度健康檢查提醒
 """
 
 response_criteria_14 = """
-• No response needed
-• Ensure this is ignored  
+• 無須回覆
+• 確實略過這封郵件
 """
 
 response_criteria_15 = """
-• Check calendar for 60-minute meeting availability for Tuesday or Thursday with check_calendar_availability tool call 
-• Send calendar invite with schedule_meeting tool call 
-• Send email agreeing to collaborate on the joint presentation and notifying that a meeting has been scheduled with write_email tool call  
+• 呼叫 check_calendar_availability，查詢週二或週四有無 60 分鐘的空檔
+• 呼叫 schedule_meeting 寄出行事曆邀請
+• 呼叫 write_email 寄信，答應共同準備簡報，並告知會議已安排
 """
 
 response_criteria_16 = """
-• No response needed
-• Ensure the user is notified  
+• 無須回覆
+• 確實通知使用者
 """
 
 examples_triage = [

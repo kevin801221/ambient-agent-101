@@ -126,7 +126,7 @@ def triage_router(state: State) -> Command[Literal["response_agent", "__end__"]]
         update = {
             "classification_decision": result.classification,
             "messages": [{"role": "user",
-                            "content": f"Respond to the email: {email_markdown}"
+                            "content": f"請回覆以下郵件：{email_markdown}"
                         }],
         }
     elif result.classification == "ignore":

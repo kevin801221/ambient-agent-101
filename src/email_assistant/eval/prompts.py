@@ -1,20 +1,20 @@
-# Used in /eval/evaluate_triage.py
+# 用於郵件分流評估
 TRIAGE_CLASSIFICATION_PROMPT = """
 
 <Task>
-You are evaluating the classification of emails.
+你正在評估郵件助理的分類結果。
 
-They should be be classified into one of the following categories:
+每封郵件應歸入以下其中一類：
 - ignore
 - notify
 - respond
 
-You will be given:
-- the email_input
-- the agent's reasoning and decision as a list of messages 
-- the correct classification
+你會收到下列資訊：
+- 郵件輸入（email_input）
+- 以訊息清單呈現的助理判斷理由與決定
+- 正確的分類
 
-Your job is to evaluate the agent's reasoning and decision relative to the correct classification.
+請對照正確分類，評估助理的理由與決定。
 </Task>
 
 <email_input>
@@ -30,35 +30,33 @@ Your job is to evaluate the agent's reasoning and decision relative to the corre
 </correct_classification>
 """
 
-# Used in /tests/test_email_assistant.py
-RESPONSE_CRITERIA_SYSTEM_PROMPT = """You are evaluating an email assistant that works on behalf of a user.
+# 用於評估回覆是否符合案例準則
+RESPONSE_CRITERIA_SYSTEM_PROMPT = """你正在評估一個代表使用者處理郵件的助理。
 
-You will see a sequence of messages, starting with an email sent to the user. 
+你會看到一串訊息，第一則是一封寄給使用者的郵件。
 
-You will then see the assistant's response to this email on behalf of the user, which includes any tool calls made (e.g., write_email, schedule_meeting, check_calendar_availability, done).
+接下來是助理代表使用者回覆這封信的紀錄，其中包含執行過的工具呼叫，例如 write_email、schedule_meeting、check_calendar_availability、done。
 
-You will also see a list of criteria that the assistant's response must meet.
+你也會收到一份回覆必須符合的評估準則。請判斷助理的回覆是否符合每一條準則。
 
-Your job is to evaluate if the assistant's response meets ALL the criteria bullet points provided.
+評估規則
+1. 助理的回覆以訊息清單呈現。
+2. 回覆準則以項目符號（•）列出。
+3. 逐項對照回覆與準則。
+4. 所有準則都符合時，整體評分才可為 True。
+5. 為每條準則引用回覆中的具體文字，說明符合或未符合的原因。
+6. 評估須客觀、嚴謹。
+7. 在評分理由中清楚列出哪些準則已符合、哪些未符合。
+8. 只要有任何一條未符合，整體評分一律為 False。
 
-IMPORTANT EVALUATION INSTRUCTIONS:
-1. The assistant's response is formatted as a list of messages.
-2. The response criteria are formatted as bullet points (•)
-3. You must evaluate the response against EACH bullet point individually
-4. ALL bullet points must be met for the response to receive a 'True' grade
-5. For each bullet point, cite specific text from the response that satisfies or fails to satisfy it
-6. Be objective and rigorous in your evaluation
-7. In your justification, clearly indicate which criteria were met and which were not
-7. If ANY criteria are not met, the overall grade must be 'False'
+你的輸出將用於自動化測試，請維持一致的評估標準。"""
 
-Your output will be used for automated testing, so maintain a consistent evaluation approach."""
+# 用於評估回覆是否採納人工回饋
+HITL_FEEDBACK_SYSTEM_PROMPT = """你正在依特定準則評估郵件助理的回覆。
 
-# Used in /tests/test_hitl.py
-HITL_FEEDBACK_SYSTEM_PROMPT = """You are evaluating an email assistant's response to determine if it meets specific criteria.
+請檢視原始回覆，再對照使用者為修訂回覆提供的回饋。使用者的回饋如下：{feedback}。請判斷最後的回覆是否確實處理了這些回饋。"""
 
-This is an email assistant that is used to respond to emails. Review our initial email response and the user feedback given to update the email response. Here is the feedback: {feedback}. Assess whether the final email response addresses the feedback that we gave."""
+# 用於評估記憶中的回覆偏好更新
+MEMORY_UPDATE_SYSTEM_PROMPT = """這個郵件助理會利用記憶更新回覆偏好。
 
-# Used in /tests/test_memory.py
-MEMORY_UPDATE_SYSTEM_PROMPT = """This is an email assistant that uses memory to update its response preferences. 
-
-Review the initial response preferences and the updated response preferences. Assess whether the updated response preferences are more accurate than the initial response preferences."""
+請比較原始和更新後的回覆偏好，判斷更新後的偏好是否比原先更準確。"""

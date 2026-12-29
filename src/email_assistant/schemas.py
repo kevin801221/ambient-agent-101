@@ -3,15 +3,14 @@ from typing_extensions import TypedDict, Literal
 from langgraph.graph import MessagesState
 
 class RouterSchema(BaseModel):
-    """Analyze the unread email and route it according to its content."""
+    """分析未讀郵件，依內容決定處理方式。"""
 
     reasoning: str = Field(
-        description="Step-by-step reasoning behind the classification."
+        description="依序說明判斷此分類的依據。"
     )
     classification: Literal["ignore", "respond", "notify"] = Field(
-        description="The classification of an email: 'ignore' for irrelevant emails, "
-        "'notify' for important information that doesn't need a response, "
-        "'respond' for emails that need a reply",
+        description="郵件分類。ignore 表示可略過，notify 表示資訊重要且無須回覆，"
+        "respond 表示需要回覆。",
     )
 
 class StateInput(TypedDict):
@@ -33,6 +32,6 @@ class EmailData(TypedDict):
     to_email: str
 
 class UserPreferences(BaseModel):
-    """Updated user preferences based on user's feedback."""
-    chain_of_thought: str = Field(description="Reasoning about which user preferences need to add/update if required")
-    user_preferences: str = Field(description="Updated user preferences")
+    """依使用者回饋更新的偏好設定。"""
+    chain_of_thought: str = Field(description="說明哪些使用者偏好需要新增或更新，以及判斷依據。")
+    user_preferences: str = Field(description="更新後的完整使用者偏好。")

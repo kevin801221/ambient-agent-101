@@ -4,21 +4,21 @@ from langchain_core.tools import tool
 
 @tool
 def write_email(to: str, subject: str, content: str) -> str:
-    """Write and send an email."""
+    """撰寫並寄出郵件。"""
     # Placeholder response - in real app would send email
-    return f"Email sent to {to} with subject '{subject}' and content: {content}"
+    return f"已寄信給 {to}。主旨：{subject}。內容：{content}"
 
 @tool
 def triage_email(category: Literal["ignore", "notify", "respond"]) -> str:
-    """Triage an email into one of three categories: ignore, notify, respond."""
-    return f"Classification Decision: {category}"
+    """將郵件分類為 ignore（略過）、notify（知會）或 respond（回覆）。"""
+    return f"郵件分類：{category}"
 
 @tool
 class Done(BaseModel):
-    """E-mail has been sent."""
+    """郵件已寄出，工作完成。"""
     done: bool
 
 @tool
 class Question(BaseModel):
-      """Question to ask user."""
+      """向使用者提問，以取得完成工作所需的資訊。"""
       content: str

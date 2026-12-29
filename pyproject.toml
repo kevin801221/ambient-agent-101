@@ -9,6 +9,7 @@ dependencies = [
     "langchain-openai",
     "langchain-anthropic",
     "langchain-aws",
+    "langchain-google-genai>=4.5.3,<5",
     "langgraph>=0.4.2",
     "langsmith[pytest]>=0.3.4",
     "pandas",

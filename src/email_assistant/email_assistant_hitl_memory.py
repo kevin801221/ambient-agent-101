@@ -8,7 +8,15 @@ from email_assistant.tools import get_tools, get_tools_by_name
 from email_assistant.tools.default.prompt_templates import HITL_MEMORY_TOOLS_PROMPT
 from email_assistant.prompts import triage_system_prompt, triage_user_prompt, agent_system_prompt_hitl_memory, default_triage_instructions, default_background, default_response_preferences, default_cal_preferences, MEMORY_UPDATE_INSTRUCTIONS, MEMORY_UPDATE_INSTRUCTIONS_REINFORCEMENT
 from email_assistant.schemas import State, RouterSchema, StateInput, UserPreferences
-from email_assistant.utils import llm, parse_email, format_for_display, format_email_markdown
+from email_assistant.utils import (
+    format_email_markdown,
+    format_for_display,
+    get_memory,
+    llm,
+    memory_feedback_messages,
+    parse_email,
+    update_tool_call_args,
+)
 from dotenv import load_dotenv
 
 load_dotenv(".env")
@@ -23,33 +31,6 @@ llm_router = llm.with_structured_output(RouterSchema)
 # Initialize the LLM, enforcing tool use (of any available tools) for agent
 llm_with_tools = llm.bind_tools(tools, tool_choice="any")
 
-def get_memory(store, namespace, default_content=None):
-    """Get memory from the store or initialize with default if it doesn't exist.
-    
-    Args:
-        store: LangGraph BaseStore instance to search for existing memory
-        namespace: Tuple defining the memory namespace, e.g. ("email_assistant", "triage_preferences")
-        default_content: Default content to use if memory doesn't exist
-        
-    Returns:
-        str: The content of the memory profile, either from existing memory or the default
-    """
-    # Search for existing memory with namespace and key
-    user_preferences = store.get(namespace, "user_preferences")
-    
-    # If memory exists, return its content (the value)
-    if user_preferences:
-        return user_preferences.value
-    
-    # If memory doesn't exist, add it to the store and return the default content
-    else:
-        # Namespace, key, value
-        store.put(namespace, "user_preferences", default_content)
-        user_preferences = default_content
-    
-    # Return the default content
-    return user_preferences 
-
 def update_memory(store, namespace, messages):
     """Update memory profile in the store.
     
@@ -60,16 +41,16 @@ def update_memory(store, namespace, messages):
     """
 
     # Get the existing memory
-    user_preferences = store.get(namespace, "user_preferences")
+    user_preferences = get_memory(store, namespace)
     # Update the memory
     memory_llm = llm.with_structured_output(UserPreferences)
     result = memory_llm.invoke(
         [
-            {"role": "system", "content": MEMORY_UPDATE_INSTRUCTIONS.format(current_profile=user_preferences.value, namespace=namespace)},
-        ] + messages
+            {"role": "system", "content": MEMORY_UPDATE_INSTRUCTIONS.format(current_profile=user_preferences, namespace=namespace)},
+        ] + memory_feedback_messages(messages)
     )
     # Save the updated memory to the store
-    store.put(namespace, "user_preferences", result.user_preferences)
+    store.put(namespace, "user_preferences", {"content": result.user_preferences})
 
 # Nodes 
 def triage_router(state: State, store: BaseStore) -> Command[Literal["triage_interrupt_handler", "response_agent", "__end__"]]:
@@ -119,7 +100,7 @@ def triage_router(state: State, store: BaseStore) -> Command[Literal["triage_int
         update = {
             "classification_decision": result.classification,
             "messages": [{"role": "user",
-                            "content": f"Respond to the email: {email_markdown}"
+                            "content": f"請回覆以下郵件：{email_markdown}"
                         }],
         }
         
@@ -159,7 +140,7 @@ def triage_interrupt_handler(state: State, store: BaseStore) -> Command[Literal[
 
     # Create messages
     messages = [{"role": "user",
-                "content": f"Email to notify user about: {email_markdown}"
+                "content": f"以下是需要通知使用者的郵件：{email_markdown}"
                 }]
 
     # Create interrupt for Agent Inbox
@@ -186,12 +167,12 @@ def triage_interrupt_handler(state: State, store: BaseStore) -> Command[Literal[
         # Add feedback to messages 
         user_input = response["args"]
         messages.append({"role": "user",
-                        "content": f"User wants to reply to the email. Use this feedback to respond: {user_input}"
+                        "content": f"使用者想回覆這封郵件。請依照以下回饋撰寫回覆：{user_input}"
                         })
         # Update memory with feedback
         update_memory(store, ("email_assistant", "triage_preferences"), [{
             "role": "user",
-            "content": f"The user decided to respond to the email, so update the triage preferences to capture this."
+            "content": f"使用者決定回覆這封郵件。請更新分流偏好，納入這次的選擇。"
         }] + messages)
 
         goto = "response_agent"
@@ -200,7 +181,7 @@ def triage_interrupt_handler(state: State, store: BaseStore) -> Command[Literal[
     elif response["type"] == "ignore":
         # Make note of the user's decision to ignore the email
         messages.append({"role": "user",
-                        "content": f"The user decided to ignore the email even though it was classified as notify. Update triage preferences to capture this."
+                        "content": f"這封郵件原先被分類為 notify，使用者選擇略過。請更新分流偏好，納入這次的選擇。"
                         })
         # Update memory with feedback 
         update_memory(store, ("email_assistant", "triage_preferences"), messages)
@@ -251,8 +232,8 @@ def interrupt_handler(state: State, store: BaseStore) -> Command[Literal["llm_ca
     # Go to the LLM call node next
     goto = "llm_call"
 
-    # Iterate over the tool calls in the last message
-    for tool_call in state["messages"][-1].tool_calls:
+    ai_message = state["messages"][-1]
+    for tool_call in ai_message.tool_calls:
         
         # Allowed tools for HITL
         hitl_tools = ["write_email", "schedule_meeting", "Question"]
@@ -330,19 +311,9 @@ def interrupt_handler(state: State, store: BaseStore) -> Command[Literal["llm_ca
             # Get edited args from Agent Inbox
             edited_args = response["args"]["args"]
 
-            # Update the AI message's tool call with edited content (reference to the message in the state)
-            ai_message = state["messages"][-1] # Get the most recent message from the state
-            current_id = tool_call["id"] # Store the ID of the tool call being edited
-            
-            # Create a new list of tool calls by filtering out the one being edited and adding the updated version
-            # This avoids modifying the original list directly (immutable approach)
-            updated_tool_calls = [tc for tc in ai_message.tool_calls if tc["id"] != current_id] + [
-                {"type": "tool_call", "name": tool_call["name"], "args": edited_args, "id": current_id}
-            ]
-
-            # Create a new copy of the message with updated tool calls rather than modifying the original
-            # This ensures state immutability and prevents side effects in other parts of the code
-            result.append(ai_message.model_copy(update={"tool_calls": updated_tool_calls}))
+            current_id = tool_call["id"]
+            ai_message = update_tool_call_args(ai_message, current_id, edited_args)
+            result.append(ai_message)
 
             # Save feedback in memory and update the write_email tool call with the edited content from Agent Inbox
             if tool_call["name"] == "write_email":
@@ -356,7 +327,7 @@ def interrupt_handler(state: State, store: BaseStore) -> Command[Literal["llm_ca
                 # This is new: update the memory
                 update_memory(store, ("email_assistant", "response_preferences"), [{
                     "role": "user",
-                    "content": f"User edited the email response. Here is the initial email generated by the assistant: {initial_tool_call}. Here is the edited email: {edited_args}. Follow all instructions above, and remember: {MEMORY_UPDATE_INSTRUCTIONS_REINFORCEMENT}."
+                    "content": f"使用者修改了回覆郵件。助理原先擬出的回覆是 {initial_tool_call}，修改後的回覆是 {edited_args}。請遵循上述所有指示，並記住以下原則：{MEMORY_UPDATE_INSTRUCTIONS_REINFORCEMENT}"
                 }])
             
             # Save feedback in memory and update the schedule_meeting tool call with the edited content from Agent Inbox
@@ -371,7 +342,7 @@ def interrupt_handler(state: State, store: BaseStore) -> Command[Literal["llm_ca
                 # This is new: update the memory
                 update_memory(store, ("email_assistant", "cal_preferences"), [{
                     "role": "user",
-                    "content": f"User edited the calendar invitation. Here is the initial calendar invitation generated by the assistant: {initial_tool_call}. Here is the edited calendar invitation: {edited_args}. Follow all instructions above, and remember: {MEMORY_UPDATE_INSTRUCTIONS_REINFORCEMENT}."
+                    "content": f"使用者修改了會議邀請。助理原先擬出的邀請是 {initial_tool_call}，修改後的邀請是 {edited_args}。請遵循上述所有指示，並記住以下原則：{MEMORY_UPDATE_INSTRUCTIONS_REINFORCEMENT}"
                 }])
             
             # Catch all other tool calls
@@ -382,35 +353,35 @@ def interrupt_handler(state: State, store: BaseStore) -> Command[Literal["llm_ca
 
             if tool_call["name"] == "write_email":
                 # Don't execute the tool, and tell the agent how to proceed
-                result.append({"role": "tool", "content": "User ignored this email draft. Ignore this email and end the workflow.", "tool_call_id": tool_call["id"]})
+                result.append({"role": "tool", "content": "使用者略過了這封回覆草稿。請略過這封郵件並結束工作流程。", "tool_call_id": tool_call["id"]})
                 # Go to END
                 goto = END
                 # This is new: update the memory
                 update_memory(store, ("email_assistant", "triage_preferences"), state["messages"] + result + [{
                     "role": "user",
-                    "content": f"The user ignored the email draft. That means they did not want to respond to the email. Update the triage preferences to ensure emails of this type are not classified as respond. Follow all instructions above, and remember: {MEMORY_UPDATE_INSTRUCTIONS_REINFORCEMENT}."
+                    "content": f"使用者略過了回覆草稿，表示無意回覆這封郵件。請更新分流偏好，讓這類郵件不被分類為 respond。請遵循上述所有指示，並記住以下原則：{MEMORY_UPDATE_INSTRUCTIONS_REINFORCEMENT}"
                 }])
 
             elif tool_call["name"] == "schedule_meeting":
                 # Don't execute the tool, and tell the agent how to proceed
-                result.append({"role": "tool", "content": "User ignored this calendar meeting draft. Ignore this email and end the workflow.", "tool_call_id": tool_call["id"]})
+                result.append({"role": "tool", "content": "使用者略過了這份會議邀請草稿。請略過這封郵件並結束工作流程。", "tool_call_id": tool_call["id"]})
                 # Go to END
                 goto = END
                 # This is new: update the memory
                 update_memory(store, ("email_assistant", "triage_preferences"), state["messages"] + result + [{
                     "role": "user",
-                    "content": f"The user ignored the calendar meeting draft. That means they did not want to schedule a meeting for this email. Update the triage preferences to ensure emails of this type are not classified as respond. Follow all instructions above, and remember: {MEMORY_UPDATE_INSTRUCTIONS_REINFORCEMENT}."
+                    "content": f"使用者略過了會議邀請草稿，表示無意為這封郵件安排會議。請更新分流偏好，讓這類郵件不被分類為 respond。請遵循上述所有指示，並記住以下原則：{MEMORY_UPDATE_INSTRUCTIONS_REINFORCEMENT}"
                 }])
 
             elif tool_call["name"] == "Question":
                 # Don't execute the tool, and tell the agent how to proceed
-                result.append({"role": "tool", "content": "User ignored this question. Ignore this email and end the workflow.", "tool_call_id": tool_call["id"]})
+                result.append({"role": "tool", "content": "使用者略過了這個問題。請略過這封郵件並結束工作流程。", "tool_call_id": tool_call["id"]})
                 # Go to END
                 goto = END
                 # This is new: update the memory
                 update_memory(store, ("email_assistant", "triage_preferences"), state["messages"] + result + [{
                     "role": "user",
-                    "content": f"The user ignored the Question. That means they did not want to answer the question or deal with this email. Update the triage preferences to ensure emails of this type are not classified as respond. Follow all instructions above, and remember: {MEMORY_UPDATE_INSTRUCTIONS_REINFORCEMENT}."
+                    "content": f"使用者略過了 Question 提出的問題，表示無意回答這個問題或處理這封郵件。請更新分流偏好，讓這類郵件不被分類為 respond。請遵循上述所有指示，並記住以下原則：{MEMORY_UPDATE_INSTRUCTIONS_REINFORCEMENT}"
                 }])
 
             else:
@@ -421,25 +392,25 @@ def interrupt_handler(state: State, store: BaseStore) -> Command[Literal["llm_ca
             user_feedback = response["args"]
             if tool_call["name"] == "write_email":
                 # Don't execute the tool, and add a message with the user feedback to incorporate into the email
-                result.append({"role": "tool", "content": f"User gave feedback, which can we incorporate into the email. Feedback: {user_feedback}", "tool_call_id": tool_call["id"]})
+                result.append({"role": "tool", "content": f"使用者提供了回饋，請將它納入回覆草稿。回饋：{user_feedback}", "tool_call_id": tool_call["id"]})
                 # This is new: update the memory
                 update_memory(store, ("email_assistant", "response_preferences"), state["messages"] + result + [{
                     "role": "user",
-                    "content": f"User gave feedback, which we can use to update the response preferences. Follow all instructions above, and remember: {MEMORY_UPDATE_INSTRUCTIONS_REINFORCEMENT}."
+                    "content": f"使用者提供了回饋，可用來更新回覆偏好。請遵循上述所有指示，並記住以下原則：{MEMORY_UPDATE_INSTRUCTIONS_REINFORCEMENT}"
                 }])
 
             elif tool_call["name"] == "schedule_meeting":
                 # Don't execute the tool, and add a message with the user feedback to incorporate into the email
-                result.append({"role": "tool", "content": f"User gave feedback, which can we incorporate into the meeting request. Feedback: {user_feedback}", "tool_call_id": tool_call["id"]})
+                result.append({"role": "tool", "content": f"使用者提供了回饋，請將它納入會議邀請。回饋：{user_feedback}", "tool_call_id": tool_call["id"]})
                 # This is new: update the memory
                 update_memory(store, ("email_assistant", "cal_preferences"), state["messages"] + result + [{
                     "role": "user",
-                    "content": f"User gave feedback, which we can use to update the calendar preferences. Follow all instructions above, and remember: {MEMORY_UPDATE_INSTRUCTIONS_REINFORCEMENT}."
+                    "content": f"使用者提供了回饋，可用來更新行事曆偏好。請遵循上述所有指示，並記住以下原則：{MEMORY_UPDATE_INSTRUCTIONS_REINFORCEMENT}"
                 }])
 
             elif tool_call["name"] == "Question":
                 # Don't execute the tool, and add a message with the user feedback to incorporate into the email
-                result.append({"role": "tool", "content": f"User answered the question, which can we can use for any follow up actions. Feedback: {user_feedback}", "tool_call_id": tool_call["id"]})
+                result.append({"role": "tool", "content": f"使用者已回答問題，你可以依據下列答案採取後續行動。答案：{user_feedback}", "tool_call_id": tool_call["id"]})
 
             else:
                 raise ValueError(f"Invalid tool call: {tool_call['name']}")

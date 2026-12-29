@@ -6,7 +6,7 @@ from email_assistant.tools import get_tools, get_tools_by_name
 from email_assistant.tools.default.prompt_templates import HITL_TOOLS_PROMPT
 from email_assistant.prompts import triage_system_prompt, triage_user_prompt, agent_system_prompt_hitl, default_background, default_triage_instructions, default_response_preferences, default_cal_preferences
 from email_assistant.schemas import State, RouterSchema, StateInput
-from email_assistant.utils import llm, parse_email, format_for_display, format_email_markdown
+from email_assistant.utils import llm, parse_email, format_for_display, format_email_markdown, update_tool_call_args
 from dotenv import load_dotenv
 
 load_dotenv(".env")
@@ -66,7 +66,7 @@ def triage_router(state: State) -> Command[Literal["triage_interrupt_handler", "
         update = {
             "classification_decision": result.classification,
             "messages": [{"role": "user",
-                            "content": f"Respond to the email: {email_markdown}"
+                            "content": f"請回覆以下郵件：{email_markdown}"
                         }],
         }
     elif classification == "ignore":
@@ -104,7 +104,7 @@ def triage_interrupt_handler(state: State) -> Command[Literal["response_agent", 
 
     # Create messages
     messages = [{"role": "user",
-                "content": f"Email to notify user about: {email_markdown}"
+                "content": f"以下是需要通知使用者的郵件：{email_markdown}"
                 }]
 
     # Create interrupt for Agent Inbox
@@ -132,7 +132,7 @@ def triage_interrupt_handler(state: State) -> Command[Literal["response_agent", 
         user_input = response["args"]
         # Used by the response agent
         messages.append({"role": "user",
-                        "content": f"User wants to reply to the email. Use this feedback to respond: {user_input}"
+                        "content": f"使用者想回覆這封郵件。請依照以下回饋撰寫回覆：{user_input}"
                         })
         # Go to response agent
         goto = "response_agent"
@@ -180,8 +180,8 @@ def interrupt_handler(state: State) -> Command[Literal["llm_call", "__end__"]]:
     # Go to the LLM call node next
     goto = "llm_call"
 
-    # Iterate over the tool calls in the last message
-    for tool_call in state["messages"][-1].tool_calls:
+    ai_message = state["messages"][-1]
+    for tool_call in ai_message.tool_calls:
         
         # Allowed tools for HITL
         hitl_tools = ["write_email", "schedule_meeting", "Question"]
@@ -258,19 +258,9 @@ def interrupt_handler(state: State) -> Command[Literal["llm_call", "__end__"]]:
             # Get edited args from Agent Inbox
             edited_args = response["args"]["args"]
 
-            # Update the AI message's tool call with edited content (reference to the message in the state)
-            ai_message = state["messages"][-1] # Get the most recent message from the state
-            current_id = tool_call["id"] # Store the ID of the tool call being edited
-            
-            # Create a new list of tool calls by filtering out the one being edited and adding the updated version
-            # This avoids modifying the original list directly (immutable approach)
-            updated_tool_calls = [tc for tc in ai_message.tool_calls if tc["id"] != current_id] + [
-                {"type": "tool_call", "name": tool_call["name"], "args": edited_args, "id": current_id}
-            ]
-
-            # Create a new copy of the message with updated tool calls rather than modifying the original
-            # This ensures state immutability and prevents side effects in other parts of the code
-            result.append(ai_message.model_copy(update={"tool_calls": updated_tool_calls}))
+            current_id = tool_call["id"]
+            ai_message = update_tool_call_args(ai_message, current_id, edited_args)
+            result.append(ai_message)
 
             # Update the write_email tool call with the edited content from Agent Inbox
             if tool_call["name"] == "write_email":
@@ -298,17 +288,17 @@ def interrupt_handler(state: State) -> Command[Literal["llm_call", "__end__"]]:
         elif response["type"] == "ignore":
             if tool_call["name"] == "write_email":
                 # Don't execute the tool, and tell the agent how to proceed
-                result.append({"role": "tool", "content": "User ignored this email draft. Ignore this email and end the workflow.", "tool_call_id": tool_call["id"]})
+                result.append({"role": "tool", "content": "使用者略過了這封回覆草稿。請略過這封郵件並結束工作流程。", "tool_call_id": tool_call["id"]})
                 # Go to END
                 goto = END
             elif tool_call["name"] == "schedule_meeting":
                 # Don't execute the tool, and tell the agent how to proceed
-                result.append({"role": "tool", "content": "User ignored this calendar meeting draft. Ignore this email and end the workflow.", "tool_call_id": tool_call["id"]})
+                result.append({"role": "tool", "content": "使用者略過了這份會議邀請草稿。請略過這封郵件並結束工作流程。", "tool_call_id": tool_call["id"]})
                 # Go to END
                 goto = END
             elif tool_call["name"] == "Question":
                 # Don't execute the tool, and tell the agent how to proceed
-                result.append({"role": "tool", "content": "User ignored this question. Ignore this email and end the workflow.", "tool_call_id": tool_call["id"]})
+                result.append({"role": "tool", "content": "使用者略過了這個問題。請略過這封郵件並結束工作流程。", "tool_call_id": tool_call["id"]})
                 # Go to END
                 goto = END
             else:
@@ -319,13 +309,13 @@ def interrupt_handler(state: State) -> Command[Literal["llm_call", "__end__"]]:
             user_feedback = response["args"]
             if tool_call["name"] == "write_email":
                 # Don't execute the tool, and add a message with the user feedback to incorporate into the email
-                result.append({"role": "tool", "content": f"User gave feedback, which can we incorporate into the email. Feedback: {user_feedback}", "tool_call_id": tool_call["id"]})
+                result.append({"role": "tool", "content": f"使用者提供了回饋，請將它納入回覆草稿。回饋：{user_feedback}", "tool_call_id": tool_call["id"]})
             elif tool_call["name"] == "schedule_meeting":
                 # Don't execute the tool, and add a message with the user feedback to incorporate into the email
-                result.append({"role": "tool", "content": f"User gave feedback, which can we incorporate into the meeting request. Feedback: {user_feedback}", "tool_call_id": tool_call["id"]})
+                result.append({"role": "tool", "content": f"使用者提供了回饋，請將它納入會議邀請。回饋：{user_feedback}", "tool_call_id": tool_call["id"]})
             elif tool_call["name"] == "Question":
                 # Don't execute the tool, and add a message with the user feedback to incorporate into the email
-                result.append({"role": "tool", "content": f"User answered the question, which can we can use for any follow up actions. Feedback: {user_feedback}", "tool_call_id": tool_call["id"]})
+                result.append({"role": "tool", "content": f"使用者已回答問題，你可以依據下列答案採取後續行動。答案：{user_feedback}", "tool_call_id": tool_call["id"]})
             else:
                 raise ValueError(f"Invalid tool call: {tool_call['name']}")
 
