@@ -7,3 +7,12 @@ server.log
 server.pid
 .venv/
 __pycache__/
+# 由 Notebook 產生的檔案
+agent.py
+evaluate.py
+evolve.py
+guard.py
+ingest.py
+mail_mcp.py
+mock_mail.py
+langgraph.json
