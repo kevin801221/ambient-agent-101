@@ -1,0 +1,15 @@
+[project]
+name = "self-evolving-email-agent"
+version = "0.1.0"
+description = "會自我進化的背景郵件助理：Gmail + Outlook"
+requires-python = ">=3.11"
+dependencies = [
+    "interrupt_workshop",  # 課程原本的 email_assistant 套件，直接用上一層的原始碼
+    "langchain[mcp]>=1.5.3",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+interrupt_workshop = { path = "..", editable = true }

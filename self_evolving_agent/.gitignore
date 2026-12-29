@@ -1,0 +1,9 @@
+# 設定、憑證、信件內容與執行狀態都不進版本控制
+.env
+.secrets/
+memory/
+.langgraph_api
+server.log
+server.pid
+.venv/
+__pycache__/
